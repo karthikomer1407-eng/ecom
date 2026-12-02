@@ -21,7 +21,11 @@ from app.models import (
     RazorpayWebhookEvent,
 )
 from app.routes.auth import token_required
-from app.services.order_email import send_order_confirmation
+from app.services.order_email import (
+    send_admin_new_order_alerts,
+    send_order_confirmation,
+    send_order_status_update,
+)
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 if ENV_FILE.is_file():
@@ -132,6 +136,8 @@ def finalize_paid_order(order, payment_id):
             "Payment was confirmed, but the confirmation email failed for order %s",
             order.id,
         )
+
+    send_admin_new_order_alerts(order)
 
     response = {
         "message": "Payment verified",
@@ -403,6 +409,8 @@ def place_order():
     new_order.total_amount = total_amount
     db.session.commit()
 
+    send_admin_new_order_alerts(new_order)
+
     return jsonify({"message": "Order placed successfully", "order_id": new_order.id}), 201
 
 
@@ -673,16 +681,57 @@ def update_order_status(id):
     if not order:
         return jsonify({"error": "Order not found"}), 404
 
-    data = request.get_json()
-    new_status = data.get("status")
-    
-    if not new_status:
-        return jsonify({"error": "Status is required"}), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Order status is required"}), 400
+
+    allowed_statuses = {
+        "pending": "Pending",
+        "processing": "Processing",
+        "shipped": "Shipped",
+        "delivered": "Delivered",
+        "cancelled": "Cancelled",
+    }
+    requested_status = data.get("status")
+    if (
+        not isinstance(requested_status, str)
+        or requested_status.strip().lower() not in allowed_statuses
+    ):
+        return jsonify({
+            "error": "Status must be Pending, Processing, Shipped, Delivered, or Cancelled"
+        }), 400
+
+    new_status = allowed_statuses[requested_status.strip().lower()]
+    previous_status = order.status
+    if new_status == previous_status:
+        return jsonify({
+            "message": "Order status is unchanged",
+            "status": order.status,
+            "notification_sent": False,
+        }), 200
 
     order.status = new_status
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Could not update status for order %s", order.id)
+        return jsonify({"error": "Could not update order status"}), 500
 
-    return jsonify({"message": "Order status updated", "status": order.status}), 200
+    notification_sent = False
+    try:
+        notification_sent = send_order_status_update(order, previous_status)
+    except Exception:  # noqa: BLE001
+        current_app.logger.exception(
+            "Order %s status was updated, but the customer email failed",
+            order.id,
+        )
+
+    return jsonify({
+        "message": "Order status updated",
+        "status": order.status,
+        "notification_sent": notification_sent,
+    }), 200
 
 
 # RAZORPAY WEBHOOK ENDPOINT

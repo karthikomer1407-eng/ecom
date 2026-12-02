@@ -224,8 +224,8 @@ function Hero({ lowStockProducts = [], isIntroComplete = false }) {
 
           {/* HEADLINE */}
           <h1 className="arabic-hero-title">
-            <span className="title-lead">{activeFragrance.headlineLead}</span>
-            <span className="title-gold-gradient">{activeFragrance.headlineMain}</span>
+            <span className="title-lead">Hayati Elixirs</span>
+            <span className="title-gold-gradient">Arabian Perfumes</span>
             <span className="title-arabic-script" dir="rtl">
               {activeFragrance.headlineArabic}
             </span>

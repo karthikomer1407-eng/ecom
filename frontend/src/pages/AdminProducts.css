@@ -78,6 +78,9 @@ body:has(.admin-layout) .footer { display: none; }
 .admin-product-actions { display: flex; gap: 7px; }
 .admin-product-actions button, .admin-error button { min-height: 32px; padding: 0 11px; border: 1px solid var(--admin-line); border-radius: 5px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
 .admin-product-actions .edit-button:hover { border-color: var(--admin-gold); color: #80601f; }
+.admin-product-actions .feature-button:hover { border-color: var(--admin-gold); color: #80601f; }
+.admin-product-actions .feature-button.is-featured { border-color: #d9c18e; color: #70551d; background: #fbf6e9; }
+.admin-product-actions button:disabled { opacity: .65; cursor: wait; }
 .admin-product-actions .delete-button { color: #b42318; }
 .admin-product-actions .delete-button:hover { border-color: #e4aaa6; background: #fff7f6; }
 .admin-empty, .admin-loading { padding: 60px 20px; color: var(--admin-muted); text-align: center; }

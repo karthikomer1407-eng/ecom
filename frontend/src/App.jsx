@@ -13,6 +13,7 @@ import AdminCategories from "./pages/AdminCategories";
 import Checkout from "./pages/Checkout";
 import AdminOrders from "./pages/AdminOrders";
 import Orders from "./pages/Orders";
+import SEO from "./components/SEO";
 import "./responsive.css";
 
 function ProtectedRoute({ children }) {
@@ -50,6 +51,7 @@ function App() {
       )}
       <BrowserRouter>
         <AdminSessionManager />
+        <SEO />
         <Navbar />
 
       <main>

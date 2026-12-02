@@ -35,13 +35,20 @@ function AdminOrders() {
 
   const updateStatus = async (orderId, newStatus) => {
     try {
-      await api.put(`/orders/${orderId}/status`, { status: newStatus });
+      const response = await api.put(`/orders/${orderId}/status`, { status: newStatus });
       // Update the UI locally to feel instant
       setOrders((prevOrders) =>
         prevOrders.map((order) =>
           order.id === orderId ? { ...order, status: newStatus } : order
         )
       );
+
+      if (!response.data.notification_sent) {
+        alert(
+          "Order status was updated, but the customer email was not sent. " +
+            "Check the backend SMTP settings."
+        );
+      }
     } catch {
       alert("Failed to update status");
     }

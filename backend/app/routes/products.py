@@ -17,6 +17,8 @@ def get_products():
 
     if sort == "newest":
         query = query.order_by(Product.id.desc())
+    elif sort == "featured":
+        query = query.order_by(Product.is_featured.desc(), Product.id.desc())
     elif sort == "oldest":
         query = query.order_by(Product.id.asc())
     elif sort == "price_asc":
@@ -40,6 +42,7 @@ def get_products():
             "sale_price": product.sale_price,
             "stock": product.stock,
             "image": product.image,
+            "is_featured": product.is_featured,
             "category": {
                 "id": product.category.id if product.category else None,
                 "name": product.category.name if product.category else ""
@@ -69,6 +72,7 @@ def get_product(id):
         "sale_price": product.sale_price,
         "stock": product.stock,
         "image": product.image,
+        "is_featured": product.is_featured,
         "category": {
             "id": product.category.id if product.category else None,
             "name": product.category.name if product.category else ""
@@ -98,6 +102,10 @@ def create_product():
                 "error": f"{field} is required"
             }), 400
 
+    is_featured = data.get("is_featured", False)
+    if not isinstance(is_featured, bool):
+        return jsonify({"error": "is_featured must be a boolean"}), 400
+
     category = Category.query.get(data["category_id"])
 
     if not category:
@@ -112,6 +120,7 @@ def create_product():
         sale_price=data.get("sale_price"),
         stock=data["stock"],
         image=data.get("image"),
+        is_featured=is_featured,
         category_id=data["category_id"]
     )
 
@@ -124,7 +133,8 @@ def create_product():
             "id": product.id,
             "name": product.name,
             "price": product.price,
-            "stock": product.stock
+            "stock": product.stock,
+            "is_featured": product.is_featured,
         }
     }), 201
 
@@ -146,6 +156,9 @@ def update_product(id):
         return jsonify({
             "error": "No data provided"
         }), 400
+
+    if "is_featured" in data and not isinstance(data["is_featured"], bool):
+        return jsonify({"error": "is_featured must be a boolean"}), 400
 
     product.name = data.get(
         "name",
@@ -177,6 +190,8 @@ def update_product(id):
         product.image
     )
 
+    product.is_featured = data.get("is_featured", product.is_featured)
+
     if "category_id" in data:
 
         category = Category.query.get(
@@ -202,6 +217,7 @@ def update_product(id):
             "sale_price": product.sale_price,
             "stock": product.stock,
             "image": product.image,
+            "is_featured": product.is_featured,
             "category_id": product.category_id
         }
     }), 200

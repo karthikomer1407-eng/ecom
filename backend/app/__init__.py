@@ -3,6 +3,7 @@ import os
 from flask import Flask, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
+from sqlalchemy import inspect, text
 from werkzeug.exceptions import NotFound
 
 from .extensions import db
@@ -251,6 +252,30 @@ def create_app():
     # Never delete products or overwrite admin edits during an app restart.
     with app.app_context():
         db.create_all()
+        product_columns = {
+            column["name"]
+            for column in inspect(db.engine).get_columns(Product.__tablename__)
+        }
+        if "is_featured" not in product_columns:
+            quote = db.engine.dialect.identifier_preparer.quote
+            try:
+                with db.engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            f"ALTER TABLE {quote(Product.__tablename__)} "
+                            f"ADD COLUMN {quote('is_featured')} "
+                            "BOOLEAN NOT NULL DEFAULT FALSE"
+                        )
+                    )
+            except Exception:
+                # Multiple app workers can race while applying this one-time change.
+                updated_columns = {
+                    column["name"]
+                    for column in inspect(db.engine).get_columns(Product.__tablename__)
+                }
+                if "is_featured" not in updated_columns:
+                    raise
+
         try:
             from .models import Category, Product
 

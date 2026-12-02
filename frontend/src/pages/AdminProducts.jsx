@@ -22,6 +22,8 @@ function AdminProducts() {
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [sortBy, setSortBy] = useState("featured");
+  const [updatingFeaturedId, setUpdatingFeaturedId] = useState(null);
 
   // ==============================
   // MODAL STATE
@@ -110,6 +112,24 @@ function AdminProducts() {
       String(product.category?.id) === selectedCategory;
 
     return matchesSearch && matchesCategory;
+  });
+
+  const sortedProducts = [...filteredProducts].sort((a, b) => {
+    switch (sortBy) {
+      case "newest":
+        return b.id - a.id;
+      case "oldest":
+        return a.id - b.id;
+      case "name-asc":
+        return a.name.localeCompare(b.name);
+      case "price-asc":
+        return Number(a.sale_price ?? a.price) - Number(b.sale_price ?? b.price);
+      case "price-desc":
+        return Number(b.sale_price ?? b.price) - Number(a.sale_price ?? a.price);
+      case "featured":
+      default:
+        return Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured)) || b.id - a.id;
+    }
   });
 
   // ==============================
@@ -246,6 +266,22 @@ function AdminProducts() {
     }
   };
 
+  const handleToggleFeatured = async (product) => {
+    const isFeatured = !Boolean(product.is_featured);
+    setUpdatingFeaturedId(product.id);
+
+    try {
+      await api.put(`/products/${product.id}`, { is_featured: isFeatured });
+      setProducts((current) => current.map((item) => (
+        item.id === product.id ? { ...item, is_featured: isFeatured } : item
+      )));
+    } catch (err) {
+      alert(err.response?.data?.error || "Could not update storefront placement.");
+    } finally {
+      setUpdatingFeaturedId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="admin-layout">
@@ -337,7 +373,7 @@ function AdminProducts() {
           <div className="products-section-header">
             <div>
               <h2>Product Collection</h2>
-              <p>Your products are synced directly with MySQL.</p>
+              <p>Featured perfumes appear first in the storefront collection.</p>
             </div>
             <div className="product-filters">
               <label className="admin-search-wrap">
@@ -365,6 +401,20 @@ function AdminProducts() {
                   </option>
                 ))}
               </select>
+
+              <select
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value)}
+                className="admin-filter-select"
+                aria-label="Sort products in dashboard"
+              >
+                <option value="featured">Featured first</option>
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="name-asc">Name: A to Z</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+              </select>
             </div>
             <button type="button" className="refresh-button" onClick={fetchProducts}>
               ↻ Refresh
@@ -381,7 +431,7 @@ function AdminProducts() {
 
           {!error && (
             <div className="admin-product-list">
-              {filteredProducts.map((product) => (
+              {sortedProducts.map((product) => (
                 <article className="admin-product-card" key={product.id}>
                   <div className="admin-product-image-wrap">
                     {product.image ? (
@@ -421,6 +471,20 @@ function AdminProducts() {
                     </strong>
                   </div>
                   <div className="admin-product-actions">
+                    <button
+                      type="button"
+                      className={`feature-button ${product.is_featured ? "is-featured" : ""}`}
+                      onClick={() => handleToggleFeatured(product)}
+                      disabled={updatingFeaturedId !== null}
+                      aria-pressed={Boolean(product.is_featured)}
+                      title={product.is_featured ? "Remove from top of storefront" : "Show at top of storefront"}
+                    >
+                      {updatingFeaturedId === product.id
+                        ? "Saving..."
+                        : product.is_featured
+                        ? "★ Featured"
+                        : "☆ Feature"}
+                    </button>
                     <button type="button" className="edit-button" onClick={() => handleEdit(product)}>
                       Edit
                     </button>

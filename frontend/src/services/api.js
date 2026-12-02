@@ -1,23 +1,8 @@
 import axios from "axios";
-
-const RENDER_BACKEND_URL = "https://ecom-t54z.onrender.com";
-
-const getBaseURL = () => {
-  if (import.meta.env.VITE_API_URL) {
-    return `${import.meta.env.VITE_API_URL.replace(/\/+$/, "")}/api`;
-  }
-  if (typeof window !== "undefined") {
-    if (window.location.hostname.endsWith(".onrender.com")) {
-      return `${window.location.origin}/api`;
-    }
-  }
-  // Use the same catalog for local laptop previews and the deployed store.
-  // Set VITE_API_URL to a local Flask server when developing against local data.
-  return `${RENDER_BACKEND_URL}/api`;
-};
+import { getApiServer } from "./image";
 
 const api = axios.create({
-  baseURL: getBaseURL(),
+  baseURL: `${getApiServer()}/api`,
 });
 
 // Intercept every request before it goes to Flask
@@ -43,7 +28,7 @@ api.interceptors.request.use(
   },
   (error) => {
     return Promise.reject(error);
-  }
+  },
 );
 
 export default api;

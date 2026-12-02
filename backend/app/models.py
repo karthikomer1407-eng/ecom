@@ -31,6 +31,7 @@ class Product(db.Model):
     sale_price = db.Column(db.Float, nullable=True)
     image = db.Column(db.String(500), nullable=True)
     stock = db.Column(db.Integer, default=0)
+    is_featured = db.Column(db.Boolean, nullable=False, default=False)
 
     category_id = db.Column(
         db.Integer,
