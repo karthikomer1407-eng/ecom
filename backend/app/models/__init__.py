@@ -3,6 +3,7 @@ from .cart import Cart, CartItem
 from .category import Category
 from .order import Order, OrderItem, RazorpayWebhookEvent
 from .product import Product
+from .uploaded_image import UploadedImage
 
 __all__ = [
     "AdminUser",
@@ -13,6 +14,5 @@ __all__ = [
     "OrderItem",
     "Product",
     "RazorpayWebhookEvent",
+    "UploadedImage",
 ]
-
-

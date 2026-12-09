@@ -1,6 +1,6 @@
 import os
 
-from flask import Flask, send_from_directory
+from flask import Flask, Response, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from sqlalchemy import inspect, text
@@ -90,7 +90,14 @@ def create_app():
     JWTManager(app)
 
     # Import models (registers models with SQLAlchemy metadata)
-    from .models import AdminUser, Cart, CartItem, Category, Product  # noqa: F401
+    from .models import (  # noqa: F401
+        AdminUser,
+        Cart,
+        CartItem,
+        Category,
+        Product,
+        UploadedImage,
+    )
 
     # Import routes
     from .routes.auth import auth_bp
@@ -336,15 +343,38 @@ def create_app():
             )
         except NotFound:
             packaged_folder = app.config["PACKAGED_UPLOAD_FOLDER"]
-            if os.path.realpath(packaged_folder) == os.path.realpath(
+            if os.path.realpath(packaged_folder) != os.path.realpath(
                 app.config["UPLOAD_FOLDER"]
             ):
-                raise
-            response = send_from_directory(
-                packaged_folder,
-                filename,
-                max_age=31536000,
+                try:
+                    response = send_from_directory(
+                        packaged_folder,
+                        filename,
+                        max_age=31536000,
+                    )
+                    response.headers["Cache-Control"] = (
+                        "public, max-age=31536000, immutable"
+                    )
+                    return response
+                except NotFound:
+                    pass
+
+            safe_name = os.path.basename(filename)
+            stored = (
+                UploadedImage.query.filter_by(filename=safe_name).first()
+                if safe_name == filename
+                else None
             )
+            if not stored:
+                raise
+            try:
+                os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+                cache_path = os.path.join(app.config["UPLOAD_FOLDER"], safe_name)
+                with open(cache_path, "wb") as cached_file:
+                    cached_file.write(stored.data)
+            except OSError:
+                pass
+            response = Response(stored.data, mimetype=stored.content_type)
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 

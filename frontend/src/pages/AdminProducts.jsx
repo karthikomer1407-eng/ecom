@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../services/api";
 import { getImageUrl } from "../services/image";
+import ProductImage from "../components/ProductImage";
 import "./AdminProducts.css";
 
 const formatCurrency = (amount) => {
@@ -49,7 +50,7 @@ function AdminProducts() {
     try {
       setLoading(true);
       setError("");
-      const response = await api.get("/products/");
+      const response = await api.get("/products/", { timeout: 45000 });
       if (Array.isArray(response.data)) {
         setProducts(response.data);
       } else {
@@ -323,7 +324,7 @@ function AdminProducts() {
           <Link to="/" className="admin-nav-item">
             <span>⌂</span> Store
           </Link>
-          <Link to="/cart" className="admin-nav-item">
+          <Link to="/admin/orders" className="admin-nav-item">
             <span>▢</span> Orders
           </Link>
         </nav>
@@ -431,14 +432,18 @@ function AdminProducts() {
 
           {!error && (
             <div className="admin-product-list">
-              {sortedProducts.map((product) => (
+              {sortedProducts.map((product, index) => (
                 <article className="admin-product-card" key={product.id}>
                   <div className="admin-product-image-wrap">
-                    {product.image ? (
-                      <img src={getImageUrl(product.image)} alt={product.name} className="admin-product-image" />
-                    ) : (
-                      <div className="admin-no-image">NO IMAGE</div>
-                    )}
+                    <ProductImage
+                      src={getImageUrl(product.image)}
+                      alt={product.name}
+                      eager
+                      highPriority={index < 8}
+                      className="admin-product-image"
+                      fallbackText="NO IMAGE"
+                      fallbackClassName="admin-no-image"
+                    />
                   </div>
                   <div className="admin-product-info">
                     <span className="admin-product-id">PRODUCT #{product.id}</span>
