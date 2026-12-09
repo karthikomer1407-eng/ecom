@@ -40,6 +40,12 @@ class Product(db.Model):
         nullable=True
     )
 
+    is_featured = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False
+    )
+
     category_id = db.Column(
         db.Integer,
         db.ForeignKey("categories.id"),
