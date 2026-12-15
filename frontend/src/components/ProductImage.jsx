@@ -78,4 +78,3 @@ function ProductImageInner({
 export default function ProductImage(props) {
   return <ProductImageInner key={props.src || "empty"} {...props} />;
 }
-
