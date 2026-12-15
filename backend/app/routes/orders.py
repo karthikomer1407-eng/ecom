@@ -151,6 +151,39 @@ def finalize_paid_order(order, payment_id):
 
     return jsonify(response), 200
 
+def _validate_checkout_cart_and_shipping():
+    """Validate cart session, cart contents, and shipping fields for checkout."""
+    session_id = request.headers.get("X-Cart-Session")
+    if not session_id:
+        return None, None, (jsonify({"error": "Cart session ID is required"}), 400)
+
+    cart = Cart.query.filter_by(session_id=session_id).first()
+    if not cart or not cart.items:
+        return None, None, (jsonify({"error": "Your cart is empty"}), 400)
+
+    data = request.get_json(silent=True) or {}
+    shipping = data.get("shipping")
+    if not isinstance(shipping, dict):
+        return None, None, (jsonify({"error": "Shipping information is required"}), 400)
+
+    required_fields = [
+        "fullName", "email", "phone",
+        "address", "city", "postalCode",
+    ]
+    if any(
+        not isinstance(shipping.get(field), str)
+        or not shipping[field].strip()
+        for field in required_fields
+    ):
+        return None, None, (jsonify({"error": "Please complete all shipping fields"}), 400)
+
+    cleaned_shipping = {
+        field: shipping[field].strip()
+        for field in required_fields
+    }
+    return cart, (session_id, cleaned_shipping), None
+
+
 @orders_bp.route("/create-payment-order", methods=["POST"])
 def create_payment_order():
     global razorpay_client
@@ -167,29 +200,11 @@ def create_payment_order():
             )
         }), 500
 
-    session_id = request.headers.get("X-Cart-Session")
-    if not session_id:
-        return jsonify({"error": "Cart session ID is required"}), 400
+    cart, checkout_context, error_response = _validate_checkout_cart_and_shipping()
+    if error_response:
+        return error_response
 
-    cart = Cart.query.filter_by(session_id=session_id).first()
-    if not cart or not cart.items:
-        return jsonify({"error": "Your cart is empty"}), 400
-
-    data = request.get_json(silent=True) or {}
-    shipping = data.get("shipping")
-    if not isinstance(shipping, dict):
-        return jsonify({"error": "Shipping information is required"}), 400
-
-    required_fields = [
-        "fullName", "email", "phone",
-        "address", "city", "postalCode",
-    ]
-    if any(
-        not isinstance(shipping.get(field), str)
-        or not shipping[field].strip()
-        for field in required_fields
-    ):
-        return jsonify({"error": "Please complete all shipping fields"}), 400
+    session_id, shipping = checkout_context
 
     total_amount = 0
     for cart_item in cart.items:
@@ -207,12 +222,12 @@ def create_payment_order():
         return jsonify({"error": "The cart total must be greater than zero"}), 400
 
     new_order = Order(
-        full_name=shipping["fullName"].strip(),
-        email=shipping["email"].strip(),
-        phone=shipping["phone"].strip(),
-        address=shipping["address"].strip(),
-        city=shipping["city"].strip(),
-        postal_code=shipping["postalCode"].strip(),
+        full_name=shipping["fullName"],
+        email=shipping["email"],
+        phone=shipping["phone"],
+        address=shipping["address"],
+        city=shipping["city"],
+        postal_code=shipping["postalCode"],
         total_amount=total_amount,
         status="Pending",
         payment_status="Pending",
@@ -358,60 +373,88 @@ def verify_payment():
 # ==========================================
 @orders_bp.route("/", methods=["POST"])
 def place_order():
-    session_id = request.headers.get("X-Cart-Session")
-    if not session_id:
-        return jsonify({"error": "Cart session ID is required"}), 400
+    """Place a Cash on Delivery (COD) order from the active cart."""
+    cart, checkout_context, error_response = _validate_checkout_cart_and_shipping()
+    if error_response:
+        return error_response
 
-    cart = Cart.query.filter_by(session_id=session_id).first()
-    if not cart or not cart.items:
-        return jsonify({"error": "Your cart is empty"}), 400
+    session_id, shipping = checkout_context
 
-    data = request.get_json()
-    shipping = data.get("shipping")
-    if not shipping:
-        return jsonify({"error": "Shipping information is required"}), 400
+    product_ids = [cart_item.product_id for cart_item in cart.items]
+    locked_products = {
+        product.id: product
+        for product in Product.query.filter(
+            Product.id.in_(product_ids)
+        ).with_for_update().all()
+    }
 
     new_order = Order(
-        full_name=shipping.get("fullName"),
-        email=shipping.get("email"),
-        phone=shipping.get("phone"),
-        address=shipping.get("address"),
-        city=shipping.get("city"),
-        postal_code=shipping.get("postalCode"),
-        total_amount=0.0
+        full_name=shipping["fullName"],
+        email=shipping["email"],
+        phone=shipping["phone"],
+        address=shipping["address"],
+        city=shipping["city"],
+        postal_code=shipping["postalCode"],
+        total_amount=0.0,
+        status="Pending",
+        payment_status="Cash on Delivery",
+        cart_session_id=session_id,
     )
-    
+
     db.session.add(new_order)
-    db.session.flush()
+    try:
+        db.session.flush()
 
-    total_amount = 0
+        total_amount = 0.0
+        for cart_item in list(cart.items):
+            product = locked_products.get(cart_item.product_id)
+            if not product or product.stock < cart_item.quantity:
+                db.session.rollback()
+                product_name = product.name if product else "a cart item"
+                return jsonify({
+                    "error": f"Sorry, we don't have enough stock for {product_name}."
+                }), 400
 
-    for cart_item in cart.items:
-        product = cart_item.product
-        if product.stock < cart_item.quantity:
+            price = product.sale_price if product.sale_price is not None else product.price
+            total_amount += price * cart_item.quantity
+
+            db.session.add(OrderItem(
+                order_id=new_order.id,
+                product_id=product.id,
+                product_name=product.name,
+                quantity=cart_item.quantity,
+                price_at_purchase=price,
+            ))
+            product.stock -= cart_item.quantity
+            db.session.delete(cart_item)
+
+        if total_amount <= 0:
             db.session.rollback()
-            return jsonify({"error": f"Sorry, we don't have enough stock for {product.name}."}), 400
+            return jsonify({"error": "The cart total must be greater than zero"}), 400
 
-        price = product.sale_price if product.sale_price is not None else product.price
-        total_amount += (price * cart_item.quantity)
+        new_order.total_amount = total_amount
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Could not place Cash on Delivery order")
+        return jsonify({"error": "Unable to place Cash on Delivery order"}), 500
 
-        order_item = OrderItem(
-            order_id=new_order.id,
-            product_id=product.id,
-            product_name=product.name,
-            quantity=cart_item.quantity,
-            price_at_purchase=price
+    try:
+        send_order_confirmation(new_order)
+    except Exception:  # noqa: BLE001
+        current_app.logger.exception(
+            "COD order %s was placed, but the confirmation email failed",
+            new_order.id,
         )
-        db.session.add(order_item)
-        product.stock -= cart_item.quantity
-        db.session.delete(cart_item)
-
-    new_order.total_amount = total_amount
-    db.session.commit()
 
     send_admin_new_order_alerts(new_order)
 
-    return jsonify({"message": "Order placed successfully", "order_id": new_order.id}), 201
+    return jsonify({
+        "message": "Cash on Delivery order placed successfully",
+        "order_id": new_order.id,
+        "payment_status": new_order.payment_status,
+        "status": new_order.status,
+    }), 201
 
 
 # ==========================================

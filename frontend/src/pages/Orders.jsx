@@ -255,6 +255,8 @@ export default function Orders() {
   const normalizedStatus = (selectedOrder?.status || "pending").toLowerCase();
   const currentStage = statusStages[normalizedStatus] ?? 0;
   const isCancelled = normalizedStatus === "cancelled";
+  const isCodOrder =
+    (selectedOrder?.payment_status || "").trim().toLowerCase() === "cash on delivery";
 
   return (
     <div className="orders-page">
@@ -272,9 +274,17 @@ export default function Orders() {
         <aside className="orders-celebration" aria-live="polite">
           <div className="celebration-icon">✨</div>
           <div className="celebration-text">
-            <h3>Order Confirmed & Payment Verified!</h3>
+            <h3>
+              {isCodOrder
+                ? "Cash on Delivery Order Confirmed!"
+                : "Order Confirmed & Payment Verified!"}
+            </h3>
             <p>
-              Your royal order <strong>#{selectedOrder.order_id}</strong> has been secured. Our artisans have commenced bottling and bespoke packaging. A confirmation has been logged for your records.
+              Your royal order <strong>#{selectedOrder.order_id}</strong> has been secured.{" "}
+              {isCodOrder
+                ? `Please keep ${formatCurrency(selectedOrder.total_amount)} ready upon delivery. `
+                : ""}
+              Our artisans have commenced bottling and bespoke packaging. A confirmation has been logged for your records.
             </p>
           </div>
           <button
@@ -537,7 +547,11 @@ export default function Orders() {
                         </div>
                         <div className="step-info">
                           <strong>{step.label}</strong>
-                          <p>{step.description}</p>
+                          <p>
+                            {step.key === "pending" && isCodOrder
+                              ? "Cash on Delivery order placed and secured."
+                              : step.description}
+                          </p>
                         </div>
                       </li>
                     );

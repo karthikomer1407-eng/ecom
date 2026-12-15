@@ -31,6 +31,7 @@ function Checkout() {
   const [cart, setCart] = useState(null);
   const [loading, setLoading] = useState(true);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState("cod");
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -59,6 +60,35 @@ function Checkout() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
+  const saveOrderToDeviceStorage = (confirmedOrderId) => {
+    try {
+      const existingOrders = JSON.parse(
+        localStorage.getItem("hayati_my_orders") || "[]"
+      );
+      const updatedOrders = [
+        {
+          order_id: confirmedOrderId,
+          full_name: formData.fullName,
+          email: formData.email,
+          phone: formData.phone,
+          date: new Date().toISOString(),
+          total_amount: cart?.total ?? cart?.total_amount ?? 0,
+        },
+        ...existingOrders.filter(
+          (item) => item.order_id !== confirmedOrderId
+        ),
+      ];
+      localStorage.setItem(
+        "hayati_my_orders",
+        JSON.stringify(updatedOrders)
+      );
+      localStorage.setItem("hayati_user_email", formData.email);
+      localStorage.setItem("hayati_user_phone", formData.phone);
+    } catch (storageError) {
+      console.warn("Could not save order to local storage:", storageError);
+    }
+  };
+
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
 
@@ -67,6 +97,20 @@ function Checkout() {
     setPlacingOrder(true);
 
     try {
+      if (paymentMethod === "cod") {
+        const codResponse = await api.post("/orders/", {
+          shipping: formData,
+          payment_method: "cod",
+        });
+
+        window.dispatchEvent(new Event("cartUpdated"));
+
+        const confirmedOrderId = codResponse.data.order_id;
+        saveOrderToDeviceStorage(confirmedOrderId);
+        navigate(`/orders?id=${confirmedOrderId}&new=true`);
+        return;
+      }
+
       // 1. Load Razorpay Checkout.
       const loaded = await loadRazorpayScript();
 
@@ -125,34 +169,7 @@ function Checkout() {
             window.dispatchEvent(new Event("cartUpdated"));
 
             const confirmedOrderId = verificationResponse.data.order_id;
-
-            // Save order to user's device for easy lookup anytime
-            try {
-              const existingOrders = JSON.parse(
-                localStorage.getItem("hayati_my_orders") || "[]"
-              );
-              const updatedOrders = [
-                {
-                  order_id: confirmedOrderId,
-                  full_name: formData.fullName,
-                  email: formData.email,
-                  phone: formData.phone,
-                  date: new Date().toISOString(),
-                  total_amount: cart?.total_amount || 0,
-                },
-                ...existingOrders.filter(
-                  (item) => item.order_id !== confirmedOrderId
-                ),
-              ];
-              localStorage.setItem(
-                "hayati_my_orders",
-                JSON.stringify(updatedOrders)
-              );
-              localStorage.setItem("hayati_user_email", formData.email);
-              localStorage.setItem("hayati_user_phone", formData.phone);
-            } catch (storageError) {
-              console.warn("Could not save order to local storage:", storageError);
-            }
+            saveOrderToDeviceStorage(confirmedOrderId);
 
             if (verificationResponse.data.stock_issue) {
               alert(
@@ -335,13 +352,50 @@ function Checkout() {
             </div>
           </div>
 
+          <div className="payment-methods-section" role="radiogroup" aria-label="Payment Method">
+            <span className="payment-methods-label">PAYMENT METHOD</span>
+            <label className={`payment-method-option ${paymentMethod === "cod" ? "selected" : ""}`}>
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="cod"
+                checked={paymentMethod === "cod"}
+                onChange={() => setPaymentMethod("cod")}
+                disabled={placingOrder}
+              />
+              <div className="payment-method-copy">
+                <strong>Cash on Delivery (COD)</strong>
+                <span>Pay with cash or UPI when your perfume arrives.</span>
+              </div>
+            </label>
+
+            <label className={`payment-method-option ${paymentMethod === "online" ? "selected" : ""}`}>
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="online"
+                checked={paymentMethod === "online"}
+                onChange={() => setPaymentMethod("online")}
+                disabled={placingOrder}
+              />
+              <div className="payment-method-copy">
+                <strong>Pay Online (Razorpay)</strong>
+                <span>UPI, Credit/Debit Cards, NetBanking & Wallets.</span>
+              </div>
+            </label>
+          </div>
+
           <button 
             type="submit" 
             form="checkout-form" 
             className="place-order-button"
             disabled={placingOrder || loading || !cart?.items?.length}
           >
-            {placingOrder ? "Processing..." : "Pay Now"}
+            {placingOrder
+              ? "Processing..."
+              : paymentMethod === "cod"
+              ? "Place COD Order"
+              : "Pay Now"}
           </button>
         </div>
 

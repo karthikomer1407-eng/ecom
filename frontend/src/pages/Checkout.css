@@ -210,6 +210,62 @@
   margin-bottom: 30px;
 }
 
+.payment-methods-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.payment-methods-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #666;
+}
+
+.payment-method-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fafafa;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.payment-method-option:hover {
+  border-color: #a08e69;
+}
+
+.payment-method-option.selected {
+  border-color: #a08e69;
+  background: #fbf8f1;
+}
+
+.payment-method-option input {
+  margin-top: 3px;
+  accent-color: #111;
+}
+
+.payment-method-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.payment-method-copy strong {
+  font-size: 14px;
+  color: #171717;
+}
+
+.payment-method-copy span {
+  font-size: 12px;
+  color: #666;
+}
+
 .place-order-button {
   width: 100%;
   padding: 18px;

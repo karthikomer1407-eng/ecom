@@ -58,16 +58,21 @@ function AdminOrders() {
   const revenue = orders.reduce((sum, o) => sum + o.total_amount, 0);
   const confirmedOrders = orders.filter(
     (order) =>
-      order.payment_status === "Paid" &&
+      ["Paid", "Cash on Delivery"].includes(order.payment_status) &&
       !["Delivered", "Cancelled"].includes(order.status)
+  );
+  const codOrders = orders.filter(
+    (order) => order.payment_status === "Cash on Delivery"
   );
   const finishedOrders = orders.filter((order) => order.status === "Delivered");
   const visibleOrders =
     orderFilter === "confirmed"
       ? confirmedOrders
-      : orderFilter === "finished"
-        ? finishedOrders
-        : orders;
+      : orderFilter === "cod"
+        ? codOrders
+        : orderFilter === "finished"
+          ? finishedOrders
+          : orders;
 
   if (loading) {
     return <div className="admin-loading">Loading orders...</div>;
@@ -137,6 +142,7 @@ function AdminOrders() {
             {[
               { key: "all", label: "All Orders", count: orders.length },
               { key: "confirmed", label: "Confirmed", count: confirmedOrders.length },
+              { key: "cod", label: "COD", count: codOrders.length },
               { key: "finished", label: "Finished", count: finishedOrders.length },
             ].map((filter) => (
               <button
@@ -152,7 +158,7 @@ function AdminOrders() {
             ))}
           </div>
           <p className="admin-order-filter-note">
-            Confirmed means payment received and not yet delivered. Finished means delivered.
+            Confirmed means paid online or Cash on Delivery and not yet delivered. Finished means delivered.
           </p>
 
           {error ? (

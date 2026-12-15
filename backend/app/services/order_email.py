@@ -59,8 +59,9 @@ def _send_email(message, order_id, email_type):
 
 
 def send_order_confirmation(order):
-    """Send the customer a receipt after their payment has been captured."""
+    """Send the customer a receipt after online payment or COD order confirmation."""
     sender = os.getenv("SMTP_FROM_EMAIL") or os.getenv("SMTP_USERNAME")
+    is_cod = (order.payment_status or "").strip().lower() == "cash on delivery"
 
     amount = f"INR {order.total_amount:,.2f}"
     item_lines = [
@@ -81,18 +82,34 @@ def send_order_confirmation(order):
         part for part in (order.address, order.city, order.postal_code) if part
     )
 
+    lead_text = (
+        "Thank you for your order. Your Cash on Delivery order has been confirmed."
+        if is_cod
+        else "Thank you for your purchase. Your payment has been confirmed."
+    )
+    amount_label = "Amount due on delivery" if is_cod else "Total paid"
+    payment_text_line = (
+        "Payment method: Cash on Delivery\n"
+        if is_cod
+        else f"Payment ID: {order.razorpay_payment_id or 'Confirmed'}\n"
+    )
+
     message = EmailMessage()
-    message["Subject"] = f"Your Hayati Elixirs order #{order.id} is confirmed"
+    message["Subject"] = (
+        f"Your Hayati Elixirs COD order #{order.id} is confirmed"
+        if is_cod
+        else f"Your Hayati Elixirs order #{order.id} is confirmed"
+    )
     message["From"] = formataddr(
         (os.getenv("SMTP_FROM_NAME", "Hayati Elixirs"), sender)
     )
     message["To"] = order.email
     message.set_content(
         f"Hi {order.full_name},\n\n"
-        f"Thank you for your purchase. Your payment has been confirmed.\n\n"
+        f"{lead_text}\n\n"
         f"Order: #{order.id}\n"
-        f"Payment ID: {order.razorpay_payment_id or 'Confirmed'}\n"
-        f"Total paid: {amount}\n\n"
+        f"{payment_text_line}"
+        f"{amount_label}: {amount}\n\n"
         "Items:\n"
         + "\n".join(item_lines)
         + f"\n\nShipping to: {address}\n\n"
@@ -103,14 +120,18 @@ def send_order_confirmation(order):
 
     escaped_name = html.escape(order.full_name)
     escaped_address = html.escape(address)
-    payment_id = html.escape(order.razorpay_payment_id or "Confirmed")
+    payment_html_line = (
+        "<strong>Payment method:</strong> Cash on Delivery<br>"
+        if is_cod
+        else f"<strong>Payment ID:</strong> {html.escape(order.razorpay_payment_id or 'Confirmed')}<br>"
+    )
     message.add_alternative(
         "<html><body style=\"font-family:Arial,sans-serif;color:#27231d\">"
         f"<p>Hi {escaped_name},</p>"
-        "<p>Thank you for your purchase. Your payment has been confirmed.</p>"
+        f"<p>{html.escape(lead_text)}</p>"
         f"<p><strong>Order:</strong> #{order.id}<br>"
-        f"<strong>Payment ID:</strong> {payment_id}<br>"
-        f"<strong>Total paid:</strong> {amount}</p>"
+        f"{payment_html_line}"
+        f"<strong>{amount_label}:</strong> {amount}</p>"
         "<table style=\"border-collapse:collapse;width:100%;max-width:600px\">"
         "<thead><tr><th style=\"text-align:left;padding:8px\">Item</th>"
         "<th style=\"padding:8px\">Qty</th>"
