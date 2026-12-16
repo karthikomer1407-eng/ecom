@@ -10,6 +10,21 @@ from werkzeug.exceptions import NotFound
 from .extensions import db
 
 
+def _normalize_database_url(raw_url):
+    """Normalize Neon/Render/Railway connection strings for SQLAlchemy."""
+    if not raw_url:
+        return ""
+    url = raw_url.strip()
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
+    url = url.strip("'\"")
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+    elif url.startswith("mysql://"):
+        url = url.replace("mysql://", "mysql+pymysql://", 1)
+    return url
+
+
 def create_app():
     app = Flask(__name__)
     # Enable CORS for all frontend clients, development servers, and custom domains
@@ -25,28 +40,21 @@ def create_app():
         supports_credentials=True,
     )
 
-    # Use a shared database in production. A Render service's local filesystem is
-    # temporary unless its SQLite file is placed on a persistent disk.
-    # Prefer Railway's public MySQL URL when configured; MYSQL_URL is private
-    # to Railway's network and cannot be reached by this Render-hosted backend.
-    database_url = (
-        os.environ.get("MYSQL_PUBLIC_URL")
+    # Prefer Neon / managed PostgreSQL (NEON_DATABASE_URL / DATABASE_URL) when configured,
+    # falling back to MYSQL_PUBLIC_URL if set.
+    database_url = _normalize_database_url(
+        os.environ.get("NEON_DATABASE_URL")
         or os.environ.get("DATABASE_URL")
+        or os.environ.get("MYSQL_PUBLIC_URL")
     )
     persistent_data_dir = os.environ.get("PERSISTENT_DATA_DIR")
     if database_url:
-        # Support Render/Heroku postgres:// URL prefix with SQLAlchemy
-        if database_url.startswith("postgres://"):
-            database_url = database_url.replace("postgres://", "postgresql://", 1)
-        elif database_url.startswith("mysql://"):
-            database_url = database_url.replace("mysql://", "mysql+pymysql://", 1)
         app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     elif os.environ.get("RENDER"):
         if not persistent_data_dir:
             raise RuntimeError(
-                "Set DATABASE_URL to a managed database, or set PERSISTENT_DATA_DIR "
-                "to the mount path of a persistent disk. Refusing to use temporary "
-                "Render storage for product data."
+                "Set DATABASE_URL to a managed database (such as Neon PostgreSQL), or set "
+                "PERSISTENT_DATA_DIR to the mount path of a persistent disk."
             )
         os.makedirs(persistent_data_dir, exist_ok=True)
         sqlite_path = os.path.join(persistent_data_dir, "ecommerce.db")
@@ -69,7 +77,7 @@ def create_app():
             "read_timeout": 15,
             "write_timeout": 15,
         }
-    elif db_uri.startswith("postgresql://"):
+    elif db_uri.startswith("postgresql"):
         engine_options["connect_args"] = {"connect_timeout": 10}
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
     app.config["JWT_SECRET_KEY"] = os.environ.get(
@@ -268,71 +276,168 @@ def create_app():
             "stock": 19,
             "image": "/uploads/products/893918494b1349a6a6bd0bf49164290d.webp",
         },
+        {
+            "name": "Rasasi Shuhrah",
+            "description": "Rasasi Shuhrah Pour Homme is a bold, long-lasting fragrance for men created by the Arabian fragrance house Rasasi. Known for its powerhouse projection and unique green-leathery profile",
+            "price": 14000.0,
+            "sale_price": 1800.0,
+            "stock": 88,
+            "image": "/uploads/products/259167a157e34240b9c65102121e9336.webp",
+        },
+        {
+            "name": "Al Haramain Oud Patchouli",
+            "description": "Al Haramain Oudh Patchouli by Al Haramain Perfumes is a Oriental Woody fragrance for women and men. Al Haramain Oudh Patchouli was launched in 2019. Top notes are Smoke, Woodsy Notes and Animal notes; middle notes are Agarwood (Oud), Patchouli and Cedar; base notes are Black Musk, Amber and Vanilla.",
+            "price": 40000.0,
+            "sale_price": 2000.0,
+            "stock": 30,
+            "image": "/uploads/products/bf629b68f6574ea69feda2e54fe4acdc.jpg",
+        },
+        {
+            "name": "Gissah Akoya",
+            "description": "A playful blend that hits all the right notes! Bright bergamot, orange, and juicy raspberry spark a fun first impression, leading into a rich heart of creamy caramel, soothing lavender, and sweet jasmine. As it settles, warm woodleather, deep patchouli, and sandalwood leave a smooth, captivating trail. Bold, charming, and endlessly versatile—for anyone who loves to make a statement!",
+            "price": 11500.0,
+            "sale_price": 2000.0,
+            "stock": 30,
+            "image": "/uploads/products/bf612cd30b4a41ada46340dd793eca25.webp",
+        },
+        {
+            "name": "Amouage Guidance",
+            "description": "A spellbinding and novel interpretation of the Amouage triad of Rose, Frankincense and Ambergris, Guidance reads like a poem, smells like an embrace, and feels like a word of wisdom.",
+            "price": 36000.0,
+            "sale_price": 1800.0,
+            "stock": 20,
+            "image": "/uploads/products/0571c153c57249488090a4d4c53d4b64.webp",
+        },
+        {
+            "name": "Ahmed Al Maghribi Kaaf Noir",
+            "description": "Kaaf Noir by Ahmed Al Maghribi is a Woody Aromatic fragrance for women and men. This is a new fragrance. Kaaf Noir was launched in 2026. Top notes are Blood Orange, Juniper Berries, Sicilian Lemon and Cardamom; middle notes are Iso E Super, Lavender, Clary Sage, Geranium and Hedione; base notes are Cedarwood, Ambroxan, Vetiver, White Musk and Patchouli.",
+            "price": 4000.0,
+            "sale_price": 1800.0,
+            "stock": 40,
+            "image": "/uploads/products/7b9bb522c54a4d29aa375515b27fedc9.webp",
+        },
+        {
+            "name": "Tomford Ombre Leather",
+            "description": "Vast. Unbound. Driven. Freedom comes from within, from the desert heart of the leather-wrapped west. It moves unbound, through the still air of open space. Dust on wind, skin on skin, Ombre Leather Eau De Parfum reveals itself as a layered landscape where stretches of rock become sunrises low on the horizon.",
+            "price": 19000.0,
+            "sale_price": 1999.0,
+            "stock": 20,
+            "image": "/uploads/products/8670039b812e429bb09083bec7a921cf.webp",
+        },
+        {
+            "name": "Prada Paradoxe",
+            "description": "Prada Paradoxe Eau de Parfum is a feminine floral fragrance inviting to explore and express the paradoxical multi-dimensions of women. The celebration of being never the same, always yourself. A floral ambery fragrance that embraces the paradoxes of iconic ingredients to reveal new scented sensations. With dominating notes of neroli and jasmine.",
+            "price": 18000.0,
+            "sale_price": 1800.0,
+            "stock": 20,
+            "image": "/uploads/products/3e2bf08142de44aea0597cda3cb9c4fd.jpg",
+        },
+        {
+            "name": "Giorgio Armani Sì Passione",
+            "description": "Powerful reinterpretation of the classic feminine fragrance, Sì Passione is enriched with a new dimension - which Giorgio Armani defines as \"an irresistible combination of grace, strength and a spirit of independence\". An intense and decisive perfume, designed for a determined woman who dares to say yes.",
+            "price": 19000.0,
+            "sale_price": 1700.0,
+            "stock": 50,
+            "image": "/uploads/products/0061eddae846462bad7f8834d0636830.jpg",
+        },
+        {
+            "name": "Ahmed Al Maghribi AHL",
+            "description": "Ahl, meaning family and kinship, is more than just a perfume—it's a heartfelt tribute to the warmth of cherished bonds. This fragrance captures the feeling of being embraced by those you love, weaving an enchanting blend of luxurious notes that evoke comfort, elegance, and sophistication.",
+            "price": 8000.0,
+            "sale_price": 2000.0,
+            "stock": 5,
+            "image": None,
+        },
+        {
+            "name": "Gissah Bahraini Imperial",
+            "description": "Gissah Bahraini Imperial Eau de Parfum is a luxurious unisex oriental spicy fragrance with a rich, warm and sophisticated character. The composition opens with bright bergamot, sweet caramel and spicy pimento, develops into an aromatic heart of cardamom and jasmine, and settles into a warm base of cypriol and amber.",
+            "price": 15000.0,
+            "sale_price": 2000.0,
+            "stock": 10,
+            "image": None,
+        },
     ]
 
-    # Create database tables and seed the starter catalog only for a new store.
-    # Never delete products or overwrite admin edits during an app restart.
+    def initialize_database():
+        db.create_all()
+        product_columns = {
+            column["name"]
+            for column in inspect(db.engine).get_columns(Product.__tablename__)
+        }
+        if "is_featured" not in product_columns:
+            quote = db.engine.dialect.identifier_preparer.quote
+            try:
+                with db.engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            f"ALTER TABLE {quote(Product.__tablename__)} "
+                            f"ADD COLUMN {quote('is_featured')} "
+                            "BOOLEAN NOT NULL DEFAULT FALSE"
+                        )
+                    )
+            except Exception:
+                # Multiple app workers can race while applying this one-time change.
+                updated_columns = {
+                    column["name"]
+                    for column in inspect(db.engine).get_columns(Product.__tablename__)
+                }
+                if "is_featured" not in updated_columns:
+                    raise
+
+        if not Category.query.first():
+            cat = Category(
+                name="Perfumes",
+                description="Premium fragrances and royal oud",
+            )
+            db.session.add(cat)
+            db.session.flush()
+            for p_data in luxury_catalog:
+                db.session.add(Product(
+                    name=p_data["name"],
+                    description=p_data["description"],
+                    price=p_data["price"],
+                    sale_price=p_data["sale_price"],
+                    stock=p_data["stock"],
+                    image=p_data["image"],
+                    category_id=cat.id,
+                ))
+            db.session.commit()
+
+        # Ensure Admin User exists in database (DD / Dcruiz1407)
+        admin_user = os.environ.get("ADMIN_USERNAME", "DD")
+        admin_pwd = os.environ.get("ADMIN_PASSWORD", "Dcruiz1407")
+
+        admin = AdminUser.query.filter(AdminUser.username.ilike(admin_user)).first()
+        if not admin:
+            admin = AdminUser(username=admin_user)
+            admin.set_password(admin_pwd)
+            db.session.add(admin)
+            db.session.commit()
+        elif not admin.check_password(admin_pwd):
+            admin.set_password(admin_pwd)
+            db.session.commit()
+
+    app.extensions["db_initialized"] = False
+
     with app.app_context():
         try:
-            db.create_all()
-            product_columns = {
-                column["name"]
-                for column in inspect(db.engine).get_columns(Product.__tablename__)
-            }
-            if "is_featured" not in product_columns:
-                quote = db.engine.dialect.identifier_preparer.quote
-                try:
-                    with db.engine.begin() as connection:
-                        connection.execute(
-                            text(
-                                f"ALTER TABLE {quote(Product.__tablename__)} "
-                                f"ADD COLUMN {quote('is_featured')} "
-                                "BOOLEAN NOT NULL DEFAULT FALSE"
-                            )
-                        )
-                except Exception:
-                    # Multiple app workers can race while applying this one-time change.
-                    updated_columns = {
-                        column["name"]
-                        for column in inspect(db.engine).get_columns(Product.__tablename__)
-                    }
-                    if "is_featured" not in updated_columns:
-                        raise
-
-            if not Category.query.first():
-                cat = Category(
-                    name="Perfumes",
-                    description="Premium fragrances and royal oud",
-                )
-                db.session.add(cat)
-                db.session.flush()
-                for p_data in luxury_catalog:
-                    db.session.add(Product(
-                        name=p_data["name"],
-                        description=p_data["description"],
-                        price=p_data["price"],
-                        sale_price=p_data["sale_price"],
-                        stock=p_data["stock"],
-                        image=p_data["image"],
-                        category_id=cat.id,
-                    ))
-                db.session.commit()
-
-            # Ensure Admin User exists in database (DD / Dcruiz1407)
-            admin_user = os.environ.get("ADMIN_USERNAME", "DD")
-            admin_pwd = os.environ.get("ADMIN_PASSWORD", "Dcruiz1407")
-
-            admin = AdminUser.query.filter(AdminUser.username.ilike(admin_user)).first()
-            if not admin:
-                admin = AdminUser(username=admin_user)
-                admin.set_password(admin_pwd)
-                db.session.add(admin)
-                db.session.commit()
-            elif not admin.check_password(admin_pwd):
-                admin.set_password(admin_pwd)
-                db.session.commit()
+            initialize_database()
+            app.extensions["db_initialized"] = True
         except Exception as e:  # noqa: BLE001
             app.logger.warning(f"Startup DB init/seed skipped: {e}")
+
+    @app.before_request
+    def ensure_database_ready():
+        if app.extensions.get("db_initialized"):
+            return
+        if not request.path.startswith("/api/") or request.path == "/api/health":
+            return
+        try:
+            initialize_database()
+            app.extensions["db_initialized"] = True
+        except Exception as e:  # noqa: BLE001
+            db.session.rollback()
+            app.logger.warning(f"Lazy DB init failed: {e}")
 
     @app.route("/api/health", methods=["GET"])
     def health_check():
