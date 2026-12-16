@@ -336,6 +336,22 @@ def create_app():
 
     @app.route("/api/health", methods=["GET"])
     def health_check():
+        if request.args.get("db") == "1":
+            try:
+                db.session.execute(text("SELECT 1"))
+                return {"status": "ok", "database": "ok"}, 200
+            except Exception as exc:  # noqa: BLE001
+                db.session.rollback()
+                orig = getattr(exc, "orig", None)
+                orig_args = getattr(orig, "args", ()) if orig else ()
+                error_code = orig_args[0] if orig_args and isinstance(orig_args[0], int) else None
+                return {
+                    "status": "degraded",
+                    "database": "error",
+                    "error_type": type(exc).__name__,
+                    "error_code": error_code,
+                    "db_scheme": app.config["SQLALCHEMY_DATABASE_URI"].split("://", 1)[0],
+                }, 503
         return {"status": "ok"}, 200
 
     @app.after_request
