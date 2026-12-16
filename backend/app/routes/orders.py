@@ -21,6 +21,7 @@ from app.models import (
     RazorpayWebhookEvent,
 )
 from app.routes.auth import token_required
+from app.routes.products import invalidate_products_cache
 from app.services.order_email import (
     send_admin_new_order_alerts,
     send_order_confirmation,
@@ -117,6 +118,8 @@ def finalize_paid_order(order, payment_id):
 
     try:
         db.session.commit()
+        if not stock_issues:
+            invalidate_products_cache()
 
     except Exception:
         db.session.rollback()
@@ -434,6 +437,7 @@ def place_order():
 
         new_order.total_amount = total_amount
         db.session.commit()
+        invalidate_products_cache()
     except Exception:
         db.session.rollback()
         current_app.logger.exception("Could not place Cash on Delivery order")

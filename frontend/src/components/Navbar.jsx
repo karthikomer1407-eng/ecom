@@ -8,43 +8,44 @@ function Navbar() {
   const [cartCount, setCartCount] = useState(0);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const fetchCartCount = async () => {
-    try {
-      const response = await api.get("/cart/");
-
-      const items = response.data.items || [];
-
-      const count = items.reduce(
-        (total, item) => total + item.quantity,
-        0
-      );
-
-      setCartCount(count);
-    } catch (error) {
-      console.error(
-        "Failed to fetch cart count:",
-        error
-      );
-    }
-  };
-
   useEffect(() => {
-    fetchCartCount();
+    let active = true;
 
-    const handleCartUpdate = () => {
-      fetchCartCount();
+    const loadCartCount = async () => {
+      try {
+        const response = await api.get("/cart/");
+        if (!active) return;
+
+        const items = response.data.items || [];
+        const count = items.reduce(
+          (total, item) => total + item.quantity,
+          0
+        );
+
+        setCartCount(count);
+        if (count > 0) {
+          localStorage.setItem("hayati_has_cart", "1");
+        } else {
+          localStorage.removeItem("hayati_has_cart");
+        }
+      } catch (error) {
+        console.error("Failed to fetch cart count:", error);
+      }
     };
 
-    window.addEventListener(
-      "cartUpdated",
-      handleCartUpdate
-    );
+    if (localStorage.getItem("hayati_has_cart") === "1") {
+      loadCartCount();
+    }
+
+    const handleCartUpdate = () => {
+      loadCartCount();
+    };
+
+    window.addEventListener("cartUpdated", handleCartUpdate);
 
     return () => {
-      window.removeEventListener(
-        "cartUpdated",
-        handleCartUpdate
-      );
+      active = false;
+      window.removeEventListener("cartUpdated", handleCartUpdate);
     };
   }, []);
 

@@ -1,6 +1,7 @@
+import gzip
 import os
 
-from flask import Flask, Response, send_from_directory
+from flask import Flask, Response, request, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from sqlalchemy import inspect, text
@@ -57,6 +58,20 @@ def create_app():
             "mysql+pymysql://root@localhost/ecommerce",
         )
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    engine_options = {
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+    }
+    db_uri = app.config["SQLALCHEMY_DATABASE_URI"]
+    if db_uri.startswith("mysql+pymysql://"):
+        engine_options["connect_args"] = {
+            "connect_timeout": 10,
+            "read_timeout": 15,
+            "write_timeout": 15,
+        }
+    elif db_uri.startswith("postgresql://"):
+        engine_options["connect_args"] = {"connect_timeout": 10}
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
     app.config["JWT_SECRET_KEY"] = os.environ.get(
         "JWT_SECRET_KEY",
         "ecom-local-development-jwt-secret-change-for-deployment",
@@ -258,33 +273,31 @@ def create_app():
     # Create database tables and seed the starter catalog only for a new store.
     # Never delete products or overwrite admin edits during an app restart.
     with app.app_context():
-        db.create_all()
-        product_columns = {
-            column["name"]
-            for column in inspect(db.engine).get_columns(Product.__tablename__)
-        }
-        if "is_featured" not in product_columns:
-            quote = db.engine.dialect.identifier_preparer.quote
-            try:
-                with db.engine.begin() as connection:
-                    connection.execute(
-                        text(
-                            f"ALTER TABLE {quote(Product.__tablename__)} "
-                            f"ADD COLUMN {quote('is_featured')} "
-                            "BOOLEAN NOT NULL DEFAULT FALSE"
-                        )
-                    )
-            except Exception:
-                # Multiple app workers can race while applying this one-time change.
-                updated_columns = {
-                    column["name"]
-                    for column in inspect(db.engine).get_columns(Product.__tablename__)
-                }
-                if "is_featured" not in updated_columns:
-                    raise
-
         try:
-            from .models import Category, Product
+            db.create_all()
+            product_columns = {
+                column["name"]
+                for column in inspect(db.engine).get_columns(Product.__tablename__)
+            }
+            if "is_featured" not in product_columns:
+                quote = db.engine.dialect.identifier_preparer.quote
+                try:
+                    with db.engine.begin() as connection:
+                        connection.execute(
+                            text(
+                                f"ALTER TABLE {quote(Product.__tablename__)} "
+                                f"ADD COLUMN {quote('is_featured')} "
+                                "BOOLEAN NOT NULL DEFAULT FALSE"
+                            )
+                        )
+                except Exception:
+                    # Multiple app workers can race while applying this one-time change.
+                    updated_columns = {
+                        column["name"]
+                        for column in inspect(db.engine).get_columns(Product.__tablename__)
+                    }
+                    if "is_featured" not in updated_columns:
+                        raise
 
             if not Category.query.first():
                 cat = Category(
@@ -306,8 +319,6 @@ def create_app():
                 db.session.commit()
 
             # Ensure Admin User exists in database (DD / Dcruiz1407)
-            from .models import AdminUser
-
             admin_user = os.environ.get("ADMIN_USERNAME", "DD")
             admin_pwd = os.environ.get("ADMIN_PASSWORD", "Dcruiz1407")
 
@@ -317,13 +328,45 @@ def create_app():
                 admin.set_password(admin_pwd)
                 db.session.add(admin)
                 db.session.commit()
-            else:
+            elif not admin.check_password(admin_pwd):
                 admin.set_password(admin_pwd)
                 db.session.commit()
-
-            db.session.commit()
         except Exception as e:  # noqa: BLE001
-            app.logger.warning(f"Auto-seed check skipped: {e}")
+            app.logger.warning(f"Startup DB init/seed skipped: {e}")
+
+    @app.route("/api/health", methods=["GET"])
+    def health_check():
+        return {"status": "ok"}, 200
+
+    @app.after_request
+    def compress_json_response(response):
+        if (
+            response.direct_passthrough
+            or response.status_code < 200
+            or response.status_code >= 300
+            or "Content-Encoding" in response.headers
+            or "gzip" not in request.headers.get("Accept-Encoding", "").lower()
+            or not (response.mimetype or "").startswith("application/json")
+        ):
+            return response
+
+        body = response.get_data()
+        if len(body) < 512:
+            return response
+
+        compressed = gzip.compress(body, compresslevel=6)
+        if len(compressed) >= len(body):
+            return response
+
+        response.set_data(compressed)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = str(len(compressed))
+        vary = response.headers.get("Vary")
+        if not vary:
+            response.headers["Vary"] = "Accept-Encoding"
+        elif "accept-encoding" not in vary.lower():
+            response.headers["Vary"] = f"{vary}, Accept-Encoding"
+        return response
 
     # Determine dist directory (backend/dist or ../frontend/dist)
     dist_dir = os.path.abspath(os.path.join(app.root_path, "..", "dist"))

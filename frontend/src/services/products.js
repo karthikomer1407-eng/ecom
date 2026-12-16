@@ -4,7 +4,7 @@ import { getImageUrl } from "./image";
 
 export const PRODUCTS_CACHE_KEY = "hayati_cached_products";
 
-const RETRY_DELAYS_MS = [1500, 3000, 5000];
+const RETRY_DELAYS_MS = [1000, 2500];
 const MAX_CONCURRENT_PRELOADS = 6;
 const preloadedImageUrls = new Set();
 const preloadQueue = [];
@@ -117,7 +117,7 @@ export function fetchProductsWithRetry(sort = "featured") {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
       try {
         const response = await api.get(`/products/?sort=${encodeURIComponent(sort)}`, {
-          timeout: 45000,
+          timeout: 30000,
         });
         if (Array.isArray(response.data)) {
           inMemoryProducts = response.data;

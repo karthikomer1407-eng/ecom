@@ -1,4 +1,8 @@
-from flask import Blueprint, jsonify, request
+import json
+import threading
+import time
+
+from flask import Blueprint, Response, jsonify, request
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
@@ -7,11 +11,59 @@ from app.routes.auth import token_required
 
 product_bp = Blueprint("products", __name__, url_prefix="/api/products")
 
+_CACHE_TTL_SECONDS = 30.0
+_cache_lock = threading.Lock()
+_products_list_cache: dict[str, tuple[float, str]] = {}
+_product_detail_cache: dict[int, tuple[float, str]] = {}
+
+
+def invalidate_products_cache():
+    """Clear cached product list and detail payloads after catalog or stock mutations."""
+    with _cache_lock:
+        _products_list_cache.clear()
+        _product_detail_cache.clear()
+
+
+def _serialize_product(product):
+    return {
+        "id": product.id,
+        "name": product.name,
+        "description": product.description,
+        "price": product.price,
+        "sale_price": product.sale_price,
+        "stock": product.stock,
+        "image": product.image,
+        "is_featured": product.is_featured,
+        "category": {
+            "id": product.category.id if product.category else None,
+            "name": product.category.name if product.category else "",
+        },
+    }
+
+
+def _json_response(payload_str, is_private):
+    response = Response(payload_str, status=200, mimetype="application/json")
+    if is_private:
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    else:
+        response.headers["Cache-Control"] = "public, max-age=15, stale-while-revalidate=60"
+    return response
+
 
 # GET ALL PRODUCTS (Public)
 @product_bp.route("/", methods=["GET"])
 def get_products():
     sort = request.args.get("sort", "newest")
+    is_private = bool(
+        request.headers.get("Authorization") or request.args.get("fresh") == "1"
+    )
+    now = time.monotonic()
+
+    if not is_private:
+        with _cache_lock:
+            cached = _products_list_cache.get(sort)
+            if cached and cached[0] > now:
+                return _json_response(cached[1], is_private=False)
 
     query = Product.query.options(joinedload(Product.category))
 
@@ -30,33 +82,37 @@ def get_products():
     else:
         query = query.order_by(Product.id.desc())
 
-    products = query.all()
+    try:
+        products = query.all()
+    except Exception:
+        if not is_private:
+            with _cache_lock:
+                stale = _products_list_cache.get(sort)
+                if stale:
+                    return _json_response(stale[1], is_private=False)
+        raise
 
-    result = []
-    for product in products:
-        result.append({
-            "id": product.id,
-            "name": product.name,
-            "description": product.description,
-            "price": product.price,
-            "sale_price": product.sale_price,
-            "stock": product.stock,
-            "image": product.image,
-            "is_featured": product.is_featured,
-            "category": {
-                "id": product.category.id if product.category else None,
-                "name": product.category.name if product.category else ""
-            }
-        })
+    payload_str = json.dumps([_serialize_product(p) for p in products])
+    with _cache_lock:
+        _products_list_cache[sort] = (time.monotonic() + _CACHE_TTL_SECONDS, payload_str)
 
-    response = jsonify(result)
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-    return response, 200
+    return _json_response(payload_str, is_private=is_private)
 
 
 # GET SINGLE PRODUCT (Public - No token required)
 @product_bp.route("/<int:id>", methods=["GET"])
 def get_product(id):
+    is_private = bool(
+        request.headers.get("Authorization") or request.args.get("fresh") == "1"
+    )
+    now = time.monotonic()
+
+    if not is_private:
+        with _cache_lock:
+            cached = _product_detail_cache.get(id)
+            if cached and cached[0] > now:
+                return _json_response(cached[1], is_private=False)
+
     product = Product.query.options(joinedload(Product.category)).get(id)
 
     if not product:
@@ -64,22 +120,11 @@ def get_product(id):
             "error": "Product not found"
         }), 404
 
-    response = jsonify({
-        "id": product.id,
-        "name": product.name,
-        "description": product.description,
-        "price": product.price,
-        "sale_price": product.sale_price,
-        "stock": product.stock,
-        "image": product.image,
-        "is_featured": product.is_featured,
-        "category": {
-            "id": product.category.id if product.category else None,
-            "name": product.category.name if product.category else ""
-        }
-    })
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-    return response, 200
+    payload_str = json.dumps(_serialize_product(product))
+    with _cache_lock:
+        _product_detail_cache[id] = (time.monotonic() + _CACHE_TTL_SECONDS, payload_str)
+
+    return _json_response(payload_str, is_private=is_private)
 
 
 # CREATE PRODUCT (Secured!)
@@ -126,6 +171,7 @@ def create_product():
 
     db.session.add(product)
     db.session.commit()
+    invalidate_products_cache()
 
     return jsonify({
         "message": "Product created successfully",
@@ -206,6 +252,7 @@ def update_product(id):
         product.category_id = data["category_id"]
 
     db.session.commit()
+    invalidate_products_cache()
 
     return jsonify({
         "message": "Product updated successfully",
@@ -236,6 +283,7 @@ def delete_product(id):
 
     db.session.delete(product)
     db.session.commit()
+    invalidate_products_cache()
 
     return jsonify({
         "message": "Product deleted successfully"

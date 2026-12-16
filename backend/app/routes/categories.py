@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db
 from app.models import Category
+from app.routes.products import invalidate_products_cache
 
 category_bp = Blueprint(
     "categories",
@@ -139,6 +140,7 @@ def update_category(category_id):
 
     try:
         db.session.commit()
+        invalidate_products_cache()
 
         return jsonify({
             "message": "Category updated successfully",
@@ -165,6 +167,7 @@ def delete_category(category_id):
     try:
         db.session.delete(category)
         db.session.commit()
+        invalidate_products_cache()
 
         return jsonify({
             "message": "Category deleted successfully"
