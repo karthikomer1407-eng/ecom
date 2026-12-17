@@ -30,6 +30,7 @@ function Checkout() {
   const navigate = useNavigate();
   const [cart, setCart] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [cartError, setCartError] = useState("");
   const [placingOrder, setPlacingOrder] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("cod");
 
@@ -42,18 +43,45 @@ function Checkout() {
     postalCode: "",
   });
 
+  const loadCart = async () => {
+    setLoading(true);
+    setCartError("");
+    try {
+      const response = await api.get("/cart/");
+      setCart(response.data);
+    } catch (error) {
+      console.error("Failed to load cart:", error);
+      setCartError(
+        error.response?.data?.error ||
+          "Unable to connect to the checkout server right now. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchCart = async () => {
+    let active = true;
+    const initCart = async () => {
       try {
         const response = await api.get("/cart/");
-        setCart(response.data);
+        if (active) setCart(response.data);
       } catch (error) {
         console.error("Failed to load cart:", error);
+        if (active) {
+          setCartError(
+            error.response?.data?.error ||
+              "Unable to connect to the checkout server right now. Please try again."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
-    fetchCart();
+    initCart();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleChange = (e) => {
@@ -247,6 +275,18 @@ function Checkout() {
 
   if (loading) {
     return <div className="checkout-message">Loading checkout...</div>;
+  }
+
+  if (cartError) {
+    return (
+      <div className="checkout-message">
+        <h2>Checkout Unavailable</h2>
+        <p>{cartError}</p>
+        <button onClick={loadCart} className="return-button">
+          Try Again
+        </button>
+      </div>
+    );
   }
 
   if (!cart || cart.items.length === 0) {
